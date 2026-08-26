@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Blue Skeleton Laser</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --laser-red: #ff0000;
+            --selection-yellow: #ffff00;
+            --dark-bg: #000000;
+        }
+
+        body, html {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background-color: var(--dark-bg);
+        }
+
+        #input_video { 
+            position: absolute;
+            visibility: hidden;
+            width: 1px; height: 1px;
+            transform: scaleX(-1);
+        }
+
+        #output_canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: 5;
+            transform: scaleX(-1);
+        }
+
+        #loading-screen {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .loader {
+            width: 50px; height: 50px;
+            border: 3px solid #111;
+            border-top: 3px solid var(--neon-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* ===== SIDE PALETTE ===== */
+        #tool-panel {
+            position: fixed;
+            top: 50%;
+            right: 18px;
+            transform: translateY(-50%);
+            z-index: 60;
+            width: 178px;
+            padding: 13px;
+            border: 1px solid rgba(255,255,255,.18);
+            border-radius: 16px;
+            background: rgba(5,5,10,.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            color: white;
+            font-family: Arial, sans-serif;
+            user-select: none;
+            box-shadow: 0 0 25px rgba(0,0,0,.45);
+        }
+
+        #tool-panel .section-title {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 1px;
+            margin: 3px 0 9px;
+            text-transform: uppercase;
+        }
+
+        #tool-panel .section {
+            margin-bottom: 13px;
+        }
+
+        #color-buttons {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 7px;
+        }
+
+        .tool-btn {
+            position: relative;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border-radius: 9px;
+            border: 2px solid rgba(255,255,255,.25);
+            cursor: pointer;
+            transition: .15s ease;
+            box-sizing: border-box;
+        }
+
+        .tool-btn:hover {
+            transform: scale(1.12);
+            border-color: white;
+        }
+
+        .tool-btn.active {
+            border-color: white;
+            box-shadow: 0 0 13px currentColor, inset 0 0 7px rgba(255,255,255,.35);
+            transform: scale(1.08);
+        }
+
+        #shape-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 7px;
+        }
+
+        .shape-btn {
+            height: 38px;
+            color: white;
+            background: rgba(255,255,255,.06);
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 9px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: .15s ease;
+        }
+
+        .shape-btn:hover, .shape-btn.active {
+            border-color: white;
+            box-shadow: 0 0 12px rgba(255,255,255,.25);
+            transform: scale(1.05);
+        }
+
+        #tool-status {
+            margin-top: 5px;
+            padding-top: 9px;
+            border-top: 1px solid rgba(255,255,255,.12);
+            font-size: 10px;
+            line-height: 1.45;
+            opacity: .72;
+        }
+
+        @media (max-width: 650px) {
+            #tool-panel {
+                right: 8px;
+                width: 158px;
+                padding: 10px;
+            }
+            .tool-btn { width: 29px; height: 29px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen">
+        <div class="loader"></div>
+    </div>
+
+    <video id="input_video" playsinline></video>
+    <canvas id="output_canvas"></canvas>
+
+    <div id="tool-panel">
+        <div class="section">
+            <div class="section-title">🎨 Neon Colours</div>
+            <div id="color-buttons">
+                <button class="tool-btn active" data-color="#ff0000" style="background:#ff0000;color:#ff0000" title="Red"></button>
+                <button class="tool-btn" data-color="#00f2ff" style="background:#00f2ff;color:#00f2ff" title="Cyan"></button>
+                <button class="tool-btn" data-color="#00ff4c" style="background:#00ff4c;color:#00ff4c" title="Green"></button>
+                <button class="tool-btn" data-color="#0066ff" style="background:#0066ff;color:#0066ff" title="Blue"></button>
+                <button class="tool-btn" data-color="#ff00ff" style="background:#ff00ff;color:#ff00ff" title="Magenta"></button>
+                <button class="tool-btn" data-color="#9d00ff" style="background:#9d00ff;color:#9d00ff" title="Purple"></button>
+                <button class="tool-btn" data-color="#ff8c00" style="background:#ff8c00;color:#ff8c00" title="Orange"></button>
+                <button class="tool-btn" data-color="#ffff00" style="background:#ffff00;color:#ffff00" title="Yellow"></button>
+                <button class="tool-btn" data-color="#00ffff" style="background:#00ffff;color:#00ffff" title="Aqua"></button>
+                <button class="tool-btn" data-color="#ff1493" style="background:#ff1493;color:#ff1493" title="Pink"></button>
+                <button class="tool-btn" data-color="#7fff00" style="background:#7fff00;color:#7fff00" title="Lime"></button>
+                <button class="tool-btn" data-color="#ffffff" style="background:#ffffff;color:#ffffff" title="White"></button>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">🔷 Shapes</div>
+            <div id="shape-buttons">
+                <button class="shape-btn active" data-shape="none" title="Freehand">✎</button>
+                <button class="shape-btn" data-shape="circle" title="Circle">○</button>
+                <button class="shape-btn" data-shape="square" title="Square">□</button>
+                <button class="shape-btn" data-shape="triangle" title="Triangle">△</button>
+                <button class="shape-btn" data-shape="star" title="Star">☆</button>
+                <button class="shape-btn" data-shape="heart" title="Heart">♡</button>
+            </div>
+        </div>
+
+        <div id="tool-status">
+            Point = draw ✨<br>
+            Pinch on a colour/shape = pick it<br>
+            Point after shape pick = place it
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const loadingScreen = document.getElementById('loading-screen');
+
+        let drawings = []; 
+        let particles = [];
+        let currentPath = null;
+        let selectedDrawing = null;
+        let isDragging = false;
+        let lastFingerPos = { x: 0, y: 0 };
+
+        // New palette state. Original defaults remain red laser + cyan skeleton.
+        let selectedLaserColor = '#ff0000';
+        let selectedShape = 'none';
+        let shapeBeingPlaced = false;
+
+        function setupCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', setupCanvas);
+        setupCanvas();
+
+        class Spark {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                const angle = Math.random() * Math.PI * 2;
+                const force = Math.random() * 15 + 10;
+                this.speedX = Math.cos(angle) * force;
+                this.speedY = Math.sin(angle) * force;
+                
+                this.life = 1.0;
+                this.decay = Math.random() * 0.03 + 0.015;
+                this.gravity = 0.45;
+                this.friction = 0.96; 
+            }
+
+            update() {
+                this.speedX *= this.friction;
+                this.speedY *= this.friction;
+                this.speedY += this.gravity;
+                this.x += this.speedX;
+                this.y += this.speedY;
+                this.life -= this.decay;
+            }
+
+            draw() {
+                if (this.life <= 0) return;
+
+                let r, g, b;
+                if (this.life > 0.8) {
+                    r = 255; g = 255; b = 200; 
+                } else if (this.life > 0.4) {
+                    r = 255; g = 200; b = 50;  
+                } else {
+                    r = 200; g = 50; b = 0;    
+                }
+
+                canvasCtx.save();
+                canvasCtx.globalAlpha = this.life;
+                canvasCtx.strokeStyle = `rgb(${r},${g},${b})`;
+                canvasCtx.lineWidth = 1.5 * this.life;
+                canvasCtx.lineCap = 'round';
+                
+                canvasCtx.shadowBlur = 8 * this.life;
+                canvasCtx.shadowColor = `rgb(${r},${g},${b})`;
+
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(this.x, this.y);
+                const tailX = this.x - this.speedX * 0.8;
+                const tailY = this.y - this.speedY * 0.8;
+                canvasCtx.lineTo(tailX, tailY);
+                canvasCtx.stroke();
+                canvasCtx.restore();
+            }
+        }
+
+        function createSparkEffect(x, y) {
+            const count = Math.floor(Math.random() * 4) + 3;
+            for (let i = 0; i < count; i++) {
+                particles.push(new Spark(x, y));
+            }
+        }
+
+        function getDistance(p1, p2) {
+            return Math.sqrt(
+                Math.pow((p1.x - p2.x) * canvasElement.width, 2) + 
+                Math.pow((p1.y - p2.y) * canvasElement.height, 2)
+            );
+        }
+
+        function isStrictlyIndexUp(lm) {
+            const thumbOpen = getDistance(lm[4], lm[17]) > getDistance(lm[3], lm[17]);
+            const indexOpen = lm[8].y < lm[6].y;
+            const middleOpen = lm[12].y < lm[10].y;
+            const ringOpen = lm[16].y < lm[14].y;
+            const pinkyOpen = lm[20].y < lm[18].y;
+            return indexOpen && !middleOpen && !ringOpen && !pinkyOpen && !thumbOpen;
+        }
+
+        function findDrawingAt(x, y) {
+            const padding = 80; 
+            for (let i = drawings.length - 1; i >= 0; i--) {
+                const d = drawings[i];
+                for (let p of d.points) {
+                    if (Math.hypot(x - p.x, y - p.y) < padding) return d;
+                }
+            }
+            return null;
+        }
+
+        function onResults(results) {
+            if (loadingScreen.style.display !== 'none') loadingScreen.style.display = 'none';
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.fillStyle = '#000000';
+            canvasCtx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+
+            drawStoredPaths();
+            updateParticles();
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const hand = results.multiHandLandmarks[0];
+                const indexTip = hand[8];
+                const thumbTip = hand[4];
+                
+                const ix = indexTip.x * canvasElement.width;
+                const iy = indexTip.y * canvasElement.height;
+                const tx = thumbTip.x * canvasElement.width;
+                const ty = thumbTip.y * canvasElement.height;
+                
+                const pinchDist = getDistance(hand[4], hand[8]);
+
+                if (isStrictlyIndexUp(hand)) {
+                    if (!currentPath) {
+                        currentPath = { points: [], id: Date.now(), color: selectedLaserColor };
+                        drawings.push(currentPath);
+                    }
+                    currentPath.points.push({ x: ix, y: iy });
+                    createSparkEffect(ix, iy);
+                    isDragging = false;
+                    selectedDrawing = null;
+                } 
+                else if (pinchDist < 45) {
+                    const midX = (ix + tx) / 2;
+                    const midY = (iy + ty) / 2;
+
+                    if (!isDragging) {
+                        selectedDrawing = findDrawingAt(midX, midY);
+                        if (selectedDrawing) {
+                            isDragging = true;
+                            lastFingerPos = { x: midX, y: midY };
+                        }
+                    }
+
+                    if (isDragging && selectedDrawing) {
+                        const dx = midX - lastFingerPos.x;
+                        const dy = midY - lastFingerPos.y;
+                        selectedDrawing.points.forEach(p => {
+                            p.x += dx;
+                            p.y += dy;
+                        });
+                        lastFingerPos = { x: midX, y: midY };
+                    }
+                    currentPath = null;
+                }
+                else {
+                    currentPath = null;
+                    isDragging = false;
+                    selectedDrawing = null;
+                }
+
+                drawNeonSkeleton(hand);
+            } else {
+                currentPath = null;
+                isDragging = false;
+                selectedDrawing = null;
+            }
+            canvasCtx.restore();
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                if (particles[i].life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function drawStoredPaths() {
+            canvasCtx.lineCap = 'round';
+            canvasCtx.lineJoin = 'round';
+
+            drawings.forEach(d => {
+                if (d.points.length < 2) return;
+                
+                const isSelected = selectedDrawing && selectedDrawing.id === d.id;
+                
+                canvasCtx.save();
+                canvasCtx.shadowBlur = isSelected ? 30 : 15;
+                canvasCtx.shadowColor = isSelected ? '#ffff00' : '#ff0000';
+                canvasCtx.strokeStyle = isSelected ? '#ffff00' : '#ff0000';
+                canvasCtx.lineWidth = isSelected ? 8 : 5;
+                
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(d.points[0].x, d.points[0].y);
+                for (let i = 1; i < d.points.length; i++) canvasCtx.lineTo(d.points[i].x, d.points[i].y);
+                canvasCtx.stroke();
+
+                canvasCtx.shadowBlur = 0;
+                canvasCtx.strokeStyle = isSelected ? '#fffde7' : '#ffffff';
+                canvasCtx.lineWidth = isSelected ? 3 : 2;
+                canvasCtx.stroke();
+                
+                canvasCtx.restore();
+            });
+        }
+
+
+        function drawPlacedShapes() {
+            drawings.forEach(d => {
+                if (!d.shape || !d.points || d.points.length < 1) return;
+
+                const p = d.points[0];
+                const size = d.size || 55;
+                const color = d.color || selectedLaserColor;
+
+                canvasCtx.save();
+                canvasCtx.strokeStyle = color;
+                canvasCtx.shadowColor = color;
+                canvasCtx.shadowBlur = 18;
+                canvasCtx.lineWidth = 5;
+                canvasCtx.lineCap = 'round';
+                canvasCtx.lineJoin = 'round';
+
+                canvasCtx.beginPath();
+
+                if (d.shape === 'circle') {
+                    canvasCtx.arc(p.x, p.y, size, 0, Math.PI * 2);
+                } else if (d.shape === 'square') {
+                    canvasCtx.rect(p.x - size, p.y - size, size * 2, size * 2);
+                } else if (d.shape === 'triangle') {
+                    canvasCtx.moveTo(p.x, p.y - size);
+                    canvasCtx.lineTo(p.x + size, p.y + size);
+                    canvasCtx.lineTo(p.x - size, p.y + size);
+                    canvasCtx.closePath();
+                } else if (d.shape === 'star') {
+                    for (let i = 0; i < 10; i++) {
+                        const r = i % 2 === 0 ? size : size * 0.42;
+                        const a = -Math.PI / 2 + i * Math.PI / 5;
+                        const x = p.x + Math.cos(a) * r;
+                        const y = p.y + Math.sin(a) * r;
+                        if (i === 0) canvasCtx.moveTo(x, y);
+                        else canvasCtx.lineTo(x, y);
+                    }
+                    canvasCtx.closePath();
+                } else if (d.shape === 'heart') {
+                    canvasCtx.moveTo(p.x, p.y + size * 0.85);
+                    canvasCtx.bezierCurveTo(
+                        p.x - size * 1.25, p.y + size * 0.05,
+                        p.x - size * 0.75, p.y - size * 0.9,
+                        p.x, p.y - size * 0.25
+                    );
+                    canvasCtx.bezierCurveTo(
+                        p.x + size * 0.75, p.y - size * 0.9,
+                        p.x + size * 1.25, p.y + size * 0.05,
+                        p.x, p.y + size * 0.85
+                    );
+                    canvasCtx.closePath();
+                }
+
+                canvasCtx.stroke();
+                canvasCtx.restore();
+            });
+        }
+
+        function screenHandPosition(lm) {
+            // The canvas is mirrored, so convert landmark x to the actual screen x.
+            return {
+                x: (1 - lm[8].x) * window.innerWidth,
+                y: lm[8].y * window.innerHeight
+            };
+        }
+
+        function handOverPanel(lm) {
+            const pos = screenHandPosition(lm);
+            const panel = document.getElementById('tool-panel');
+            const r = panel.getBoundingClientRect();
+            return pos.x >= r.left && pos.x <= r.right && pos.y >= r.top && pos.y <= r.bottom;
+        }
+
+        function pickToolWithHand(lm) {
+            const pos = screenHandPosition(lm);
+            const el = document.elementFromPoint(pos.x, pos.y);
+            if (!el) return false;
+
+            const colorButton = el.closest('.tool-btn');
+            if (colorButton) {
+                selectedLaserColor = colorButton.dataset.color;
+                document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+                colorButton.classList.add('active');
+                return true;
+            }
+
+            const shapeButton = el.closest('.shape-btn');
+            if (shapeButton) {
+                selectedShape = shapeButton.dataset.shape;
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                shapeButton.classList.add('active');
+                return true;
+            }
+
+            return false;
+        }
+
+        function placeShape(x, y) {
+            if (selectedShape === 'none') return false;
+
+            drawings.push({
+                points: [{ x, y }],
+                id: Date.now() + Math.random(),
+                shape: selectedShape,
+                color: selectedLaserColor,
+                size: 55
+            });
+
+            createSparkEffect(x, y);
+            return true;
+        }
+
+        function drawNeonSkeleton(landmarks) {
+            const blue = '#00f2ff';
+            canvasCtx.save();
+            canvasCtx.shadowBlur = 15;
+            canvasCtx.shadowColor = blue;
+            canvasCtx.strokeStyle = blue;
+            canvasCtx.lineWidth = 3;
+
+            const connections = [
+                [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+                [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+                [13,17],[17,18],[18,19],[19,20],[0,17]
+            ];
+
+            connections.forEach(([a, b]) => {
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(landmarks[a].x * canvasElement.width, landmarks[a].y * canvasElement.height);
+                canvasCtx.lineTo(landmarks[b].x * canvasElement.width, landmarks[b].y * canvasElement.height);
+                canvasCtx.stroke();
+            });
+
+            canvasCtx.fillStyle = blue;
+            landmarks.forEach(point => {
+                canvasCtx.beginPath();
+                canvasCtx.arc(point.x * canvasElement.width, point.y * canvasElement.height, 4, 0, Math.PI * 2);
+                canvasCtx.fill();
+            });
+            canvasCtx.restore();
+        }
+
+
+        document.querySelectorAll('.tool-btn').forEach(button => {
+            button.addEventListener('click', () => {
+                selectedLaserColor = button.dataset.color;
+                document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+                button.classList.add('active');
+            });
+        });
+
+        document.querySelectorAll('.shape-btn').forEach(button => {
+            button.addEventListener('click', () => {
+                selectedShape = button.dataset.shape;
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                button.classList.add('active');
+            });
+        });
+
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.9,
+            minTrackingConfidence: 0.9
+        });
+
+        hands.onResults(onResults);
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 1280, height: 720
+        });
+        camera.start();
+
+    </script>
+</body>
+</html>
