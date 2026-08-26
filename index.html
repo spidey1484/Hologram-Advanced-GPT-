@@ -225,6 +225,8 @@
         let selectedLaserColor = '#ff0000';
         let selectedShape = 'none';
         let shapeBeingPlaced = false;
+        let shapePlacedThisPoint = false;
+        let toolPickCooldown = 0;
 
         function setupCanvas() {
             canvasElement.width = window.innerWidth;
@@ -345,41 +347,69 @@
                 
                 const pinchDist = getDistance(hand[4], hand[8]);
 
+                const panelPosition = screenHandPosition(hand);
+                const overPanel = handOverPanel(hand);
+
                 if (isStrictlyIndexUp(hand)) {
-                    if (!currentPath) {
-                        currentPath = { points: [], id: Date.now(), color: selectedLaserColor };
-                        drawings.push(currentPath);
+                    // Keep the original pointing gesture, but if a shape is selected,
+                    // place one neon shape at the pointing position.
+                    if (!overPanel) {
+                        if (selectedShape !== 'none') {
+                            if (!shapePlacedThisPoint) {
+                                placeShape(ix, iy);
+                                shapePlacedThisPoint = true;
+                            }
+                            currentPath = null;
+                        } else {
+                            if (!currentPath) {
+                                currentPath = { points: [], id: Date.now(), color: selectedLaserColor };
+                                drawings.push(currentPath);
+                            }
+                            currentPath.points.push({ x: ix, y: iy });
+                            createSparkEffect(ix, iy);
+                        }
                     }
-                    currentPath.points.push({ x: ix, y: iy });
-                    createSparkEffect(ix, iy);
                     isDragging = false;
                     selectedDrawing = null;
-                } 
+                }
                 else if (pinchDist < 45) {
                     const midX = (ix + tx) / 2;
                     const midY = (iy + ty) / 2;
 
-                    if (!isDragging) {
-                        selectedDrawing = findDrawingAt(midX, midY);
-                        if (selectedDrawing) {
-                            isDragging = true;
+                    // Pinch on the right-side panel to choose a colour or shape.
+                    if (overPanel) {
+                        if (performance.now() > toolPickCooldown) {
+                            pickToolWithHand(hand);
+                            toolPickCooldown = performance.now() + 350;
+                        }
+                        currentPath = null;
+                        isDragging = false;
+                        selectedDrawing = null;
+                    } else {
+                        // Original pinch-to-drag behavior is preserved.
+                        if (!isDragging) {
+                            selectedDrawing = findDrawingAt(midX, midY);
+                            if (selectedDrawing) {
+                                isDragging = true;
+                                lastFingerPos = { x: midX, y: midY };
+                            }
+                        }
+
+                        if (isDragging && selectedDrawing) {
+                            const dx = midX - lastFingerPos.x;
+                            const dy = midY - lastFingerPos.y;
+                            selectedDrawing.points.forEach(pt => {
+                                pt.x += dx;
+                                pt.y += dy;
+                            });
                             lastFingerPos = { x: midX, y: midY };
                         }
+                        currentPath = null;
                     }
-
-                    if (isDragging && selectedDrawing) {
-                        const dx = midX - lastFingerPos.x;
-                        const dy = midY - lastFingerPos.y;
-                        selectedDrawing.points.forEach(p => {
-                            p.x += dx;
-                            p.y += dy;
-                        });
-                        lastFingerPos = { x: midX, y: midY };
-                    }
-                    currentPath = null;
                 }
                 else {
                     currentPath = null;
+                    shapePlacedThisPoint = false;
                     isDragging = false;
                     selectedDrawing = null;
                 }
@@ -387,6 +417,7 @@
                 drawNeonSkeleton(hand);
             } else {
                 currentPath = null;
+                shapePlacedThisPoint = false;
                 isDragging = false;
                 selectedDrawing = null;
             }
@@ -489,10 +520,12 @@
         }
 
         function screenHandPosition(lm) {
-            // The canvas is mirrored, so convert landmark x to the actual screen x.
+            // Canvas is mirrored visually, while the side panel is not.
+            // Convert the landmark to normal screen coordinates for UI picking.
+            const rect = canvasElement.getBoundingClientRect();
             return {
-                x: (1 - lm[8].x) * window.innerWidth,
-                y: lm[8].y * window.innerHeight
+                x: rect.left + (1 - lm[8].x) * rect.width,
+                y: rect.top + lm[8].y * rect.height
             };
         }
 
@@ -504,8 +537,27 @@
         }
 
         function pickToolWithHand(lm) {
-            const pos = screenHandPosition(lm);
-            const el = document.elementFromPoint(pos.x, pos.y);
+            const indexPos = screenHandPosition(lm);
+            const pinchPos = (() => {
+                const rect = canvasElement.getBoundingClientRect();
+                const x = (lm[4].x + lm[8].x) / 2;
+                const y = (lm[4].y + lm[8].y) / 2;
+                return {
+                    x: rect.left + (1 - x) * rect.width,
+                    y: rect.top + y * rect.height
+                };
+            })();
+
+            // During a pinch, the midpoint is often more stable than the index tip.
+            const candidates = [pinchPos, indexPos];
+            let el = null;
+            for (const pos of candidates) {
+                const hit = document.elementFromPoint(pos.x, pos.y);
+                if (hit && (hit.closest('.tool-btn') || hit.closest('.shape-btn'))) {
+                    el = hit;
+                    break;
+                }
+            }
             if (!el) return false;
 
             const colorButton = el.closest('.tool-btn');
@@ -513,6 +565,9 @@
                 selectedLaserColor = colorButton.dataset.color;
                 document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
                 colorButton.classList.add('active');
+                selectedShape = 'none';
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                document.querySelector('.shape-btn[data-shape="none"]').classList.add('active');
                 return true;
             }
 
@@ -523,7 +578,6 @@
                 shapeButton.classList.add('active');
                 return true;
             }
-
             return false;
         }
 
@@ -576,6 +630,9 @@
         document.querySelectorAll('.tool-btn').forEach(button => {
             button.addEventListener('click', () => {
                 selectedLaserColor = button.dataset.color;
+                selectedShape = 'none';
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                document.querySelector('.shape-btn[data-shape="none"]').classList.add('active');
                 document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
                 button.classList.add('active');
             });
