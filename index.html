@@ -1,307 +1,165 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Neon Hand Draw</title>
 
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
   <style>
-    :root {
-      --cyan: #00f2ff;
-      --panel: rgba(5, 5, 12, 0.82);
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+    #input_video{position:absolute;width:1px;height:1px;visibility:hidden}
+    #output_canvas{position:absolute;inset:0;width:100vw;height:100vh;transform:scaleX(-1)}
+    #loading-screen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#000}
+    .loader{width:50px;height:50px;border:3px solid #151515;border-top-color:#00f2ff;border-radius:50%;animation:spin 1s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    #tool-panel{
+      position:fixed;right:18px;top:50%;z-index:10;width:220px;padding:14px;
+      transform:translateY(-50%);border:1px solid rgba(255,255,255,.18);
+      border-radius:16px;background:rgba(5,5,12,.82);color:#fff;font-family:Arial,sans-serif;
+      user-select:none;backdrop-filter:blur(12px);box-shadow:0 0 25px rgba(0,0,0,.45)
+    }
+    .section{margin-bottom:13px}
+    .section-title{margin:3px 0 9px;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
+    #color-buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+    #shape-buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+    #history-buttons{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+
+    .tool-btn{
+      width:100%;height:42px;padding:0;border:2px solid rgba(255,255,255,.28);
+      border-radius:10px;cursor:pointer;transition:.15s ease
+    }
+    .shape-btn,.history-btn{
+      color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.22);
+      border-radius:9px;cursor:pointer;transition:.15s ease
+    }
+    .shape-btn{height:44px;font-size:21px}
+    .history-btn{height:38px;padding:0 7px;font-size:12px;font-weight:700}
+    .tool-btn:hover,.shape-btn:hover,.shape-btn.active,.history-btn:hover:not(:disabled){
+      border-color:#fff;box-shadow:0 0 12px rgba(255,255,255,.25);transform:scale(1.04)
+    }
+    .tool-btn.active{
+      border-color:#fff;box-shadow:0 0 13px currentColor,inset 0 0 7px rgba(255,255,255,.35)
+    }
+    .history-btn:disabled{opacity:.32;cursor:not-allowed}
+    #clear-all{grid-column:1/-1;border-color:rgba(255,70,70,.48)}
+    #tool-status{
+      margin-top:5px;padding-top:9px;border-top:1px solid rgba(255,255,255,.13);
+      font-size:11px;line-height:1.45;color:rgba(255,255,255,.78)
     }
 
-    * {
-      box-sizing: border-box;
-    }
-
-    html,
-    body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      overflow: hidden;
-      background: #000;
-    }
-
-    #input_video {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      visibility: hidden;
-    }
-
-    #output_canvas {
-      position: absolute;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      transform: scaleX(-1);
-      z-index: 1;
-    }
-
-    #loading-screen {
-      position: fixed;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #000;
-      z-index: 100;
-    }
-
-    .loader {
-      width: 50px;
-      height: 50px;
-      border: 3px solid #151515;
-      border-top-color: var(--cyan);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    #tool-panel {
-      position: fixed;
-      top: 50%;
-      right: 18px;
-      transform: translateY(-50%);
-      z-index: 10;
-      width: 184px;
-      padding: 13px;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 16px;
-      background: var(--panel);
-      color: #fff;
-      font-family: Arial, sans-serif;
-      user-select: none;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 0 25px rgba(0, 0, 0, 0.45);
-    }
-
-    .section {
-      margin-bottom: 13px;
-    }
-
-    .section-title {
-      margin: 3px 0 9px;
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-    }
-
-    #color-buttons {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 7px;
-    }
-
-    .tool-btn {
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      border: 2px solid rgba(255, 255, 255, 0.28);
-      border-radius: 9px;
-      cursor: pointer;
-      transition: 0.15s ease;
-    }
-
-    .tool-btn:hover {
-      border-color: #fff;
-      transform: scale(1.1);
-    }
-
-    .tool-btn.active {
-      border-color: #fff;
-      box-shadow: 0 0 13px currentColor, inset 0 0 7px rgba(255, 255, 255, 0.35);
-      transform: scale(1.06);
-    }
-
-    #shape-buttons {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 7px;
-    }
-
-    .shape-btn,
-    .history-btn {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 9px;
-      cursor: pointer;
-      transition: 0.15s ease;
-    }
-
-    .shape-btn {
-      height: 38px;
-      font-size: 18px;
-    }
-
-    .shape-btn:hover,
-    .shape-btn.active,
-    .history-btn:hover:not(:disabled) {
-      border-color: #fff;
-      box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
-      transform: scale(1.04);
-    }
-
-    #history-buttons {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 7px;
-    }
-
-    .history-btn {
-      height: 34px;
-      padding: 0 7px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-
-    .history-btn:disabled {
-      opacity: 0.32;
-      cursor: not-allowed;
-    }
-
-    #clear-all {
-      grid-column: 1 / -1;
-      border-color: rgba(255, 70, 70, 0.48);
-    }
-
-    #tool-status {
-      margin-top: 5px;
-      padding-top: 9px;
-      border-top: 1px solid rgba(255, 255, 255, 0.13);
-      font-size: 10px;
-      line-height: 1.45;
-      color: rgba(255, 255, 255, 0.78);
-    }
-
-    @media (max-width: 650px) {
-      #tool-panel {
-        right: 8px;
-        width: 162px;
-        padding: 10px;
-      }
-
-      .tool-btn {
-        width: 29px;
-        height: 29px;
-      }
+    @media(max-width:650px){
+      #tool-panel{right:8px;width:182px;padding:10px}
+      .tool-btn{height:35px}
+      .shape-btn{height:38px}
     }
   </style>
 </head>
 
 <body>
-  <div id="loading-screen">
-    <div class="loader"></div>
-  </div>
+  <div id="loading-screen"><div class="loader"></div></div>
 
   <video id="input_video" playsinline></video>
   <canvas id="output_canvas"></canvas>
 
   <aside id="tool-panel">
     <div class="section">
-      <div class="section-title">&#x1F3A8; Neon colours</div>
-
+      <div class="section-title">Colours</div>
       <div id="color-buttons">
-        <button class="tool-btn active" data-color="#ff0000" style="background:#ff0000;color:#ff0000" title="Red"></button>
-        <button class="tool-btn" data-color="#00f2ff" style="background:#00f2ff;color:#00f2ff" title="Cyan"></button>
-        <button class="tool-btn" data-color="#00ff4c" style="background:#00ff4c;color:#00ff4c" title="Green"></button>
-        <button class="tool-btn" data-color="#0066ff" style="background:#0066ff;color:#0066ff" title="Blue"></button>
-        <button class="tool-btn" data-color="#ff00ff" style="background:#ff00ff;color:#ff00ff" title="Magenta"></button>
-        <button class="tool-btn" data-color="#9d00ff" style="background:#9d00ff;color:#9d00ff" title="Purple"></button>
-        <button class="tool-btn" data-color="#ff8c00" style="background:#ff8c00;color:#ff8c00" title="Orange"></button>
-        <button class="tool-btn" data-color="#ffff00" style="background:#ffff00;color:#ffff00" title="Yellow"></button>
-        <button class="tool-btn" data-color="#00ffff" style="background:#00ffff;color:#00ffff" title="Aqua"></button>
-        <button class="tool-btn" data-color="#ff1493" style="background:#ff1493;color:#ff1493" title="Pink"></button>
-        <button class="tool-btn" data-color="#7fff00" style="background:#7fff00;color:#7fff00" title="Lime"></button>
-        <button class="tool-btn" data-color="#ffffff" style="background:#ffffff;color:#ffffff" title="White"></button>
+        <button class="tool-btn active" data-color="#ff0000" style="background:#ff0000;color:#ff0000"></button>
+        <button class="tool-btn" data-color="#00f2ff" style="background:#00f2ff;color:#00f2ff"></button>
+        <button class="tool-btn" data-color="#00ff4c" style="background:#00ff4c;color:#00ff4c"></button>
+        <button class="tool-btn" data-color="#0066ff" style="background:#0066ff;color:#0066ff"></button>
+        <button class="tool-btn" data-color="#ff00ff" style="background:#ff00ff;color:#ff00ff"></button>
+        <button class="tool-btn" data-color="#9d00ff" style="background:#9d00ff;color:#9d00ff"></button>
+        <button class="tool-btn" data-color="#ff8c00" style="background:#ff8c00;color:#ff8c00"></button>
+        <button class="tool-btn" data-color="#ffff00" style="background:#ffff00;color:#ffff00"></button>
+        <button class="tool-btn" data-color="#00ffff" style="background:#00ffff;color:#00ffff"></button>
+        <button class="tool-btn" data-color="#ff1493" style="background:#ff1493;color:#ff1493"></button>
+        <button class="tool-btn" data-color="#7fff00" style="background:#7fff00;color:#7fff00"></button>
+        <button class="tool-btn" data-color="#ffffff" style="background:#ffffff;color:#ffffff"></button>
       </div>
     </div>
 
     <div class="section">
-      <div class="section-title">&#x1F537; Shapes</div>
-
+      <div class="section-title">Shapes</div>
       <div id="shape-buttons">
-        <button class="shape-btn active" data-shape="none" title="Freehand">&#x270E;</button>
-        <button class="shape-btn" data-shape="circle" title="Circle">&#x25CB;</button>
-        <button class="shape-btn" data-shape="square" title="Square">&#x25A1;</button>
-        <button class="shape-btn" data-shape="triangle" title="Triangle">&#x25B3;</button>
-        <button class="shape-btn" data-shape="star" title="Star">&#x2606;</button>
-        <button class="shape-btn" data-shape="heart" title="Heart">&#x2661;</button>
+        <button class="shape-btn active" data-shape="none">✎</button>
+        <button class="shape-btn" data-shape="circle">○</button>
+        <button class="shape-btn" data-shape="square">□</button>
+        <button class="shape-btn" data-shape="triangle">△</button>
+        <button class="shape-btn" data-shape="star">☆</button>
+        <button class="shape-btn" data-shape="heart">♡</button>
       </div>
     </div>
 
     <div class="section">
-      <div class="section-title">&#x21B6; History</div>
-
+      <div class="section-title">History</div>
       <div id="history-buttons">
-        <button id="undo-btn" class="history-btn" disabled>&#x21B6; Undo</button>
-        <button id="redo-btn" class="history-btn">Redo &#x21B7;</button>
+        <button id="undo-btn" class="history-btn" disabled>Undo</button>
+        <button id="redo-btn" class="history-btn" disabled>Redo</button>
         <button id="clear-all" class="history-btn">Clear all</button>
       </div>
     </div>
 
     <div id="tool-status">
-      Point: draw or place shape<br>
-      Pinch a panel button: pick / undo / redo / clear<br>
-      One-hand pinch: move object<br>
-      Two-hand pinch in/out: resize selected shape
+      Point: draw / add shape<br>
+      Pinch a button: select / undo / redo<br>
+      One-hand pinch: move<br>
+      Two-hand pinch: resize shape
     </div>
   </aside>
 
   <script>
-    const videoElement = document.getElementById("input_video");
-    const canvas = document.getElementById("output_canvas");
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => [...document.querySelectorAll(s)];
+
+    const video = $("#input_video");
+    const canvas = $("#output_canvas");
     const ctx = canvas.getContext("2d");
-    const loadingScreen = document.getElementById("loading-screen");
-    const panel = document.getElementById("tool-panel");
+    const panel = $("#tool-panel");
 
     let drawings = [];
     let particles = [];
     let currentPath = null;
-    let selectedDrawing = null;
-    let dragState = null;
-    let resizeState = null;
-    let shapePlacedThisPoint = false;
-    let panelPinchIsActive = false;
-    let toolPickCooldown = 0;
-
-    let selectedLaserColor = "#ff0000";
+    let selected = null;
+    let drag = null;
+    let resize = null;
+    let smoothPoint = null;
+    let selectedColor = "#ff0000";
     let selectedShape = "none";
+    let shapePlaced = false;
+    let panelPinchActive = false;
+    let lastSparkTime = 0;
 
     const undoStack = [];
     let redoStack = [];
 
+    const PINCH_DISTANCE = 62;
+    const MIN_POINT_DISTANCE = 4;
+    const DRAW_SMOOTHING = 0.38;
+    const MAX_PARTICLES = 180;
     const MAX_HISTORY = 50;
-    const PINCH_DISTANCE = 48;
 
-    function setupCanvas() {
+    function resizeCanvas() {
       canvas.width = innerWidth;
       canvas.height = innerHeight;
     }
 
-    addEventListener("resize", setupCanvas);
-    setupCanvas();
+    addEventListener("resize", resizeCanvas);
+    resizeCanvas();
 
     function cloneDrawings() {
       return JSON.parse(JSON.stringify(drawings));
     }
 
-    function updateHistoryButtons() {
-      document.getElementById("undo-btn").disabled = undoStack.length === 0;
-      document.getElementById("redo-btn").disabled = redoStack.length === 0;
+    function updateHistory() {
+      $("#undo-btn").disabled = undoStack.length === 0;
+      $("#redo-btn").disabled = redoStack.length === 0;
     }
 
     function saveHistory() {
@@ -312,66 +170,64 @@
       }
 
       redoStack = [];
-      updateHistoryButtons();
+      updateHistory();
     }
 
-    function undoDrawing() {
+    function resetGesture() {
+      currentPath = null;
+      selected = null;
+      drag = null;
+      resize = null;
+      smoothPoint = null;
+      shapePlaced = false;
+      panelPinchActive = false;
+    }
+
+    function undo() {
       if (!undoStack.length) return;
 
       redoStack.push(cloneDrawings());
       drawings = undoStack.pop();
-
-      resetGestureState();
-      updateHistoryButtons();
+      resetGesture();
+      updateHistory();
     }
 
-    function redoDrawing() {
+    function redo() {
       if (!redoStack.length) return;
 
       undoStack.push(cloneDrawings());
       drawings = redoStack.pop();
-
-      resetGestureState();
-      updateHistoryButtons();
+      resetGesture();
+      updateHistory();
     }
 
-    function clearAllDrawings() {
+    function clearAll() {
       if (!drawings.length) return;
 
       saveHistory();
       drawings = [];
       particles = [];
-
-      resetGestureState();
+      resetGesture();
     }
 
-    function resetGestureState() {
-      currentPath = null;
-      selectedDrawing = null;
-      dragState = null;
-      resizeState = null;
-      shapePlacedThisPoint = false;
-      panelPinchIsActive = false;
-    }
-
-    function pointFor(landmark) {
+    function point(landmark) {
       return {
         x: landmark.x * canvas.width,
         y: landmark.y * canvas.height
       };
     }
 
-    function distance(a, b) {
+    function dist(a, b) {
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
     function pinchDistance(hand) {
-      return distance(pointFor(hand[4]), pointFor(hand[8]));
+      return dist(point(hand[4]), point(hand[8]));
     }
 
     function pinchCenter(hand) {
-      const thumb = pointFor(hand[4]);
-      const index = pointFor(hand[8]);
+      const thumb = point(hand[4]);
+      const index = point(hand[8]);
 
       return {
         x: (thumb.x + index.x) / 2,
@@ -379,10 +235,21 @@
       };
     }
 
+    function smooth(raw) {
+      if (!smoothPoint) {
+        smoothPoint = { ...raw };
+      } else {
+        smoothPoint.x += (raw.x - smoothPoint.x) * DRAW_SMOOTHING;
+        smoothPoint.y += (raw.y - smoothPoint.y) * DRAW_SMOOTHING;
+      }
+
+      return { ...smoothPoint };
+    }
+
     function isPointing(hand) {
       const thumbOpen =
-        distance(pointFor(hand[4]), pointFor(hand[17])) >
-        distance(pointFor(hand[3]), pointFor(hand[17]));
+        dist(point(hand[4]), point(hand[17])) >
+        dist(point(hand[3]), point(hand[17]));
 
       return (
         hand[8].y < hand[6].y &&
@@ -402,73 +269,107 @@
       };
     }
 
-    function handOverPanel(hand) {
+    function overPanel(hand) {
       const p = screenPoint(hand[8]);
       const r = panel.getBoundingClientRect();
 
       return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
     }
 
-    function setColor(color, button) {
-      selectedLaserColor = color;
+    function selectColor(color, button) {
+      selectedColor = color;
       selectedShape = "none";
 
-      document.querySelectorAll(".tool-btn").forEach((b) => {
+      $$(".tool-btn").forEach((b) => {
         b.classList.toggle("active", b === button);
       });
 
-      document.querySelectorAll(".shape-btn").forEach((b) => {
+      $$(".shape-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.shape === "none");
       });
     }
 
-    function setShape(shape, button) {
+    function selectShape(shape, button) {
       selectedShape = shape;
 
-      document.querySelectorAll(".shape-btn").forEach((b) => {
+      $$(".shape-btn").forEach((b) => {
         b.classList.toggle("active", b === button);
       });
     }
 
-    function pickToolWithHand(hand) {
+    function runPanelButton(element) {
+      const colorButton = element.closest(".tool-btn");
+
+      if (colorButton) {
+        selectColor(colorButton.dataset.color, colorButton);
+        return true;
+      }
+
+      const shapeButton = element.closest(".shape-btn");
+
+      if (shapeButton) {
+        selectShape(shapeButton.dataset.shape, shapeButton);
+        return true;
+      }
+
+      const historyButton = element.closest(".history-btn");
+
+      if (historyButton && !historyButton.disabled) {
+        if (historyButton.id === "undo-btn") undo();
+        if (historyButton.id === "redo-btn") redo();
+        if (historyButton.id === "clear-all") clearAll();
+
+        return true;
+      }
+
+      return false;
+    }
+
+    function nearestPanelButton(p) {
+      const buttons = $$(".tool-btn,.shape-btn,.history-btn")
+        .filter((button) => !button.disabled);
+
+      let nearest = null;
+      let nearestDistance = Infinity;
+
+      for (const button of buttons) {
+        const r = button.getBoundingClientRect();
+        const center = {
+          x: r.left + r.width / 2,
+          y: r.top + r.height / 2
+        };
+
+        const d = dist(p, center);
+
+        if (d < nearestDistance) {
+          nearest = button;
+          nearestDistance = d;
+        }
+      }
+
+      return nearestDistance <= 46 ? nearest : null;
+    }
+
+    function pickPanelTool(hand) {
       const index = screenPoint(hand[8]);
       const thumb = screenPoint(hand[4]);
+      const mid = {
+        x: (index.x + thumb.x) / 2,
+        y: (index.y + thumb.y) / 2
+      };
 
-      const candidates = [
-        {
-          x: (index.x + thumb.x) / 2,
-          y: (index.y + thumb.y) / 2
-        },
-        index
-      ];
+      for (const p of [mid, index]) {
+        const element = document.elementFromPoint(p.x, p.y);
 
-      for (const p of candidates) {
-        const el = document.elementFromPoint(p.x, p.y);
-
-        const colorButton = el && el.closest(".tool-btn");
-        if (colorButton) {
-          setColor(colorButton.dataset.color, colorButton);
+        if (element && runPanelButton(element)) {
           return;
         }
+      }
 
-        const shapeButton = el && el.closest(".shape-btn");
-        if (shapeButton) {
-          setShape(shapeButton.dataset.shape, shapeButton);
-          return;
-        }
+      const nearest = nearestPanelButton(mid);
 
-        const historyButton = el && el.closest(".history-btn");
-        if (historyButton && !historyButton.disabled) {
-          if (historyButton.id === "undo-btn") {
-            undoDrawing();
-          } else if (historyButton.id === "redo-btn") {
-            redoDrawing();
-          } else if (historyButton.id === "clear-all") {
-            clearAllDrawings();
-          }
-
-          return;
-        }
+      if (nearest) {
+        runPanelButton(nearest);
       }
     }
 
@@ -477,17 +378,14 @@
         const drawing = drawings[i];
 
         if (drawing.type === "shape") {
-          const point = drawing.points[0];
+          const p = drawing.points[0];
 
-          if (
-            Math.hypot(x - point.x, y - point.y) <=
-            Math.max(70, drawing.size * 1.45)
-          ) {
+          if (dist({ x, y }, p) <= Math.max(70, drawing.size * 1.45)) {
             return drawing;
           }
         } else {
-          for (const point of drawing.points) {
-            if (Math.hypot(x - point.x, y - point.y) < 55) {
+          for (const p of drawing.points) {
+            if (dist({ x, y }, p) < 55) {
               return drawing;
             }
           }
@@ -502,28 +400,27 @@
 
       saveHistory();
 
-      const shape = {
+      const drawing = {
         id: `shape-${Date.now()}-${Math.random()}`,
         type: "shape",
         shape: selectedShape,
-        color: selectedLaserColor,
+        color: selectedColor,
         size: 55,
         points: [{ x, y }]
       };
 
-      drawings.push(shape);
-      selectedDrawing = shape;
-
-      createSparkEffect(x, y, selectedLaserColor);
+      drawings.push(drawing);
+      selected = drawing;
+      spark(x, y, selectedColor);
     }
 
-    function startPath(x, y) {
+    function beginPath(x, y) {
       saveHistory();
 
       currentPath = {
         id: `path-${Date.now()}-${Math.random()}`,
         type: "path",
-        color: selectedLaserColor,
+        color: selectedColor,
         points: [{ x, y }]
       };
 
@@ -535,15 +432,13 @@
         const angle = Math.random() * Math.PI * 2;
         const force = Math.random() * 15 + 10;
 
-        Object.assign(this, {
-          x,
-          y,
-          color,
-          speedX: Math.cos(angle) * force,
-          speedY: Math.sin(angle) * force,
-          life: 1,
-          decay: Math.random() * 0.03 + 0.015
-        });
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.speedX = Math.cos(angle) * force;
+        this.speedY = Math.sin(angle) * force;
+        this.life = 1;
+        this.decay = Math.random() * 0.03 + 0.015;
       }
 
       update() {
@@ -567,11 +462,12 @@
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = this.life;
+        ctx.lineCap = "round";
+
         ctx.strokeStyle = this.color;
         ctx.shadowColor = this.color;
         ctx.shadowBlur = 12 * this.life;
         ctx.lineWidth = 3 * this.life;
-        ctx.lineCap = "round";
 
         ctx.beginPath();
         ctx.moveTo(this.x, this.y);
@@ -592,9 +488,13 @@
       }
     }
 
-    function createSparkEffect(x, y, color = selectedLaserColor) {
-      for (let i = 0; i < 4; i++) {
+    function spark(x, y, color = selectedColor) {
+      for (let i = 0; i < 2; i++) {
         particles.push(new Spark(x, y, color));
+      }
+
+      if (particles.length > MAX_PARTICLES) {
+        particles.splice(0, particles.length - MAX_PARTICLES);
       }
     }
 
@@ -609,155 +509,142 @@
       }
     }
 
-    function strokePath(points, color, selected) {
+    function neon(draw, color, isSelected, shape = false) {
+      const laser = isSelected ? "#ffff00" : color;
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalCompositeOperation = "lighter";
+
+      ctx.globalAlpha = 0.42;
+      ctx.strokeStyle = laser;
+      ctx.shadowColor = laser;
+      ctx.shadowBlur = isSelected ? 36 : 28;
+      ctx.lineWidth = isSelected ? 16 : 12;
+      draw();
+
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = isSelected ? 26 : 20;
+      ctx.lineWidth = isSelected ? (shape ? 7 : 8) : 5;
+      draw();
+
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = "#fffde7";
+      ctx.shadowColor = "#fffde7";
+      ctx.shadowBlur = 7;
+      ctx.lineWidth = isSelected ? 2.75 : 1.7;
+      draw();
+
+      ctx.restore();
+    }
+
+    function drawPath(drawing, isSelected) {
+      const points = drawing.points;
+
       if (points.length < 2) return;
 
-      const laser = selected ? "#ffff00" : color;
-
-      const drawLine = () => {
+      neon(() => {
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
 
-        for (let i = 1; i < points.length; i++) {
-          ctx.lineTo(points[i].x, points[i].y);
+        if (points.length === 2) {
+          ctx.lineTo(points[1].x, points[1].y);
+        } else {
+          for (let i = 1; i < points.length - 1; i++) {
+            const current = points[i];
+            const next = points[i + 1];
+
+            ctx.quadraticCurveTo(
+              current.x,
+              current.y,
+              (current.x + next.x) / 2,
+              (current.y + next.y) / 2
+            );
+          }
+
+          const last = points[points.length - 1];
+          ctx.lineTo(last.x, last.y);
         }
 
         ctx.stroke();
-      };
-
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.globalCompositeOperation = "lighter";
-
-      ctx.globalAlpha = 0.42;
-      ctx.strokeStyle = laser;
-      ctx.shadowColor = laser;
-      ctx.shadowBlur = selected ? 36 : 28;
-      ctx.lineWidth = selected ? 16 : 12;
-      drawLine();
-
-      ctx.globalAlpha = 1;
-      ctx.shadowBlur = selected ? 26 : 20;
-      ctx.lineWidth = selected ? 8 : 5;
-      drawLine();
-
-      ctx.globalAlpha = 0.9;
-      ctx.shadowBlur = 7;
-      ctx.strokeStyle = "#fffde7";
-      ctx.shadowColor = "#fffde7";
-      ctx.lineWidth = selected ? 2.75 : 1.7;
-      drawLine();
-
-      ctx.restore();
+      }, drawing.color, isSelected);
     }
 
-    function shapePath(drawing) {
+    function drawShape(drawing, isSelected) {
       const { x, y } = drawing.points[0];
-      const size = drawing.size;
+      const s = drawing.size;
 
-      ctx.beginPath();
+      neon(() => {
+        ctx.beginPath();
 
-      if (drawing.shape === "circle") {
-        ctx.arc(x, y, size, 0, Math.PI * 2);
-      } else if (drawing.shape === "square") {
-        ctx.rect(x - size, y - size, size * 2, size * 2);
-      } else if (drawing.shape === "triangle") {
-        ctx.moveTo(x, y - size);
-        ctx.lineTo(x + size, y + size);
-        ctx.lineTo(x - size, y + size);
-        ctx.closePath();
-      } else if (drawing.shape === "star") {
-        for (let i = 0; i < 10; i++) {
-          const radius = i % 2 ? size * 0.42 : size;
-          const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-          const px = x + Math.cos(angle) * radius;
-          const py = y + Math.sin(angle) * radius;
-
-          if (i) {
-            ctx.lineTo(px, py);
-          } else {
-            ctx.moveTo(px, py);
-          }
+        if (drawing.shape === "circle") {
+          ctx.arc(x, y, s, 0, Math.PI * 2);
         }
 
-        ctx.closePath();
-      } else if (drawing.shape === "heart") {
-        ctx.moveTo(x, y + size * 0.85);
+        if (drawing.shape === "square") {
+          ctx.rect(x - s, y - s, s * 2, s * 2);
+        }
 
-        ctx.bezierCurveTo(
-          x - size * 1.25,
-          y + size * 0.05,
-          x - size * 0.75,
-          y - size * 0.9,
-          x,
-          y - size * 0.25
-        );
+        if (drawing.shape === "triangle") {
+          ctx.moveTo(x, y - s);
+          ctx.lineTo(x + s, y + s);
+          ctx.lineTo(x - s, y + s);
+          ctx.closePath();
+        }
 
-        ctx.bezierCurveTo(
-          x + size * 0.75,
-          y - size * 0.9,
-          x + size * 1.25,
-          y + size * 0.05,
-          x,
-          y + size * 0.85
-        );
+        if (drawing.shape === "star") {
+          for (let i = 0; i < 10; i++) {
+            const radius = i % 2 ? s * 0.42 : s;
+            const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+            const px = x + Math.cos(angle) * radius;
+            const py = y + Math.sin(angle) * radius;
 
-        ctx.closePath();
-      }
+            i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+          }
+
+          ctx.closePath();
+        }
+
+        if (drawing.shape === "heart") {
+          ctx.moveTo(x, y + s * 0.85);
+
+          ctx.bezierCurveTo(
+            x - s * 1.25, y + s * 0.05,
+            x - s * 0.75, y - s * 0.9,
+            x, y - s * 0.25
+          );
+
+          ctx.bezierCurveTo(
+            x + s * 0.75, y - s * 0.9,
+            x + s * 1.25, y + s * 0.05,
+            x, y + s * 0.85
+          );
+
+          ctx.closePath();
+        }
+
+        ctx.stroke();
+      }, drawing.color, isSelected, true);
     }
 
-    function drawShape(drawing, selected) {
-      const laser = selected ? "#ffff00" : drawing.color;
-
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.globalCompositeOperation = "lighter";
-
-      ctx.globalAlpha = 0.42;
-      ctx.strokeStyle = laser;
-      ctx.shadowColor = laser;
-      ctx.shadowBlur = selected ? 36 : 28;
-      ctx.lineWidth = selected ? 16 : 12;
-      shapePath(drawing);
-      ctx.stroke();
-
-      ctx.globalAlpha = 1;
-      ctx.shadowBlur = selected ? 26 : 20;
-      ctx.lineWidth = selected ? 7 : 5;
-      shapePath(drawing);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = "#fffde7";
-      ctx.shadowColor = "#fffde7";
-      ctx.shadowBlur = 7;
-      ctx.lineWidth = selected ? 2.75 : 1.7;
-      shapePath(drawing);
-      ctx.stroke();
-
-      ctx.restore();
-    }
-
-    function drawStoredDrawings() {
+    function drawAll() {
       drawings.forEach((drawing) => {
         if (drawing.type === "shape") {
-          drawShape(drawing, drawing === selectedDrawing);
+          drawShape(drawing, drawing === selected);
         } else {
-          strokePath(drawing.points, drawing.color, drawing === selectedDrawing);
+          drawPath(drawing, drawing === selected);
         }
       });
     }
 
-    function drawSkeleton(hand) {
+    function drawHand(hand) {
       const links = [
-        [0, 1], [1, 2], [2, 3], [3, 4],
-        [0, 5], [5, 6], [6, 7], [7, 8],
-        [5, 9], [9, 10], [10, 11], [11, 12],
-        [9, 13], [13, 14], [14, 15], [15, 16],
-        [13, 17], [17, 18], [18, 19], [19, 20],
-        [0, 17]
+        [0,1],[1,2],[2,3],[3,4],
+        [0,5],[5,6],[6,7],[7,8],
+        [5,9],[9,10],[10,11],[11,12],
+        [9,13],[13,14],[14,15],[15,16],
+        [13,17],[17,18],[18,19],[19,20],[0,17]
       ];
 
       ctx.save();
@@ -767,8 +654,8 @@
       ctx.lineWidth = 3;
 
       for (const [a, b] of links) {
-        const p1 = pointFor(hand[a]);
-        const p2 = pointFor(hand[b]);
+        const p1 = point(hand[a]);
+        const p2 = point(hand[b]);
 
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
@@ -779,86 +666,90 @@
       ctx.fillStyle = "#00f2ff";
 
       hand.forEach((landmark) => {
-        const point = pointFor(landmark);
+        const p = point(landmark);
 
         ctx.beginPath();
-        ctx.arc(point.x, point.y, 4, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
         ctx.fill();
       });
 
       ctx.restore();
     }
 
-    function handleTwoHandResize(hands) {
+    function resizeShape(hands) {
       const p1 = pinchCenter(hands[0]);
       const p2 = pinchCenter(hands[1]);
-
       const center = {
         x: (p1.x + p2.x) / 2,
         y: (p1.y + p2.y) / 2
       };
 
-      const gap = Math.max(12, distance(p1, p2));
+      const gap = Math.max(12, dist(p1, p2));
 
-      if (!resizeState) {
+      if (!resize) {
         const target =
-          selectedDrawing && selectedDrawing.type === "shape"
-            ? selectedDrawing
+          selected && selected.type === "shape"
+            ? selected
             : (
               findDrawingAt(center.x, center.y) ||
               findDrawingAt(p1.x, p1.y) ||
               findDrawingAt(p2.x, p2.y)
             );
 
-        if (!target || target.type !== "shape") {
-          return false;
-        }
+        if (!target || target.type !== "shape") return;
 
         saveHistory();
 
-        selectedDrawing = target;
-        resizeState = {
+        selected = target;
+        resize = {
           target,
-          gap,
-          size: target.size
+          startGap: gap,
+          startSize: target.size
         };
 
-        dragState = null;
+        drag = null;
         currentPath = null;
       }
 
-      resizeState.target.size = Math.max(
+      resize.target.size = Math.max(
         18,
-        Math.min(360, (resizeState.size * gap) / resizeState.gap)
+        Math.min(360, resize.startSize * gap / resize.startGap)
       );
-
-      return true;
     }
 
     function handleOneHand(hand) {
-      const index = pointFor(hand[8]);
+      const rawIndex = point(hand[8]);
       const pinching = pinchDistance(hand) < PINCH_DISTANCE;
 
-      if (isPointing(hand) && !handOverPanel(hand)) {
-        resizeState = null;
-        dragState = null;
-        panelPinchIsActive = false;
+      if (isPointing(hand) && !overPanel(hand)) {
+        const index = smooth(rawIndex);
+
+        resize = null;
+        drag = null;
+        panelPinchActive = false;
 
         if (selectedShape !== "none") {
-          if (!shapePlacedThisPoint) {
+          if (!shapePlaced) {
             addShape(index.x, index.y);
-            shapePlacedThisPoint = true;
+            shapePlaced = true;
           }
 
           currentPath = null;
         } else {
-          shapePlacedThisPoint = false;
+          shapePlaced = false;
 
           if (!currentPath) {
-            startPath(index.x, index.y);
-          } else {
+            beginPath(index.x, index.y);
+          } else if (
+            dist(currentPath.points[currentPath.points.length - 1], index) >=
+            MIN_POINT_DISTANCE
+          ) {
             currentPath.points.push(index);
-            createSparkEffect(index.x, index.y, currentPath.color);
+
+            if (performance.now() - lastSparkTime > 55) {
+              spark(index.x, index.y, currentPath.color);
+              lastSparkTime = performance.now();
+            }
           }
         }
 
@@ -866,113 +757,109 @@
       }
 
       if (pinching) {
-        shapePlacedThisPoint = false;
+        shapePlaced = false;
         currentPath = null;
-        resizeState = null;
+        resize = null;
+        smoothPoint = null;
 
-        if (handOverPanel(hand)) {
-          dragState = null;
-          selectedDrawing = null;
+        if (overPanel(hand)) {
+          drag = null;
+          selected = null;
 
-          if (!panelPinchIsActive && performance.now() >= toolPickCooldown) {
-            pickToolWithHand(hand);
-            toolPickCooldown = performance.now() + 300;
-            panelPinchIsActive = true;
+          if (!panelPinchActive) {
+            pickPanelTool(hand);
+            panelPinchActive = true;
           }
 
           return;
         }
 
-        panelPinchIsActive = false;
+        panelPinchActive = false;
 
-        const point = pinchCenter(hand);
+        const p = pinchCenter(hand);
 
-        if (!dragState) {
-          const target = findDrawingAt(point.x, point.y);
+        if (!drag) {
+          const target = findDrawingAt(p.x, p.y);
 
           if (!target) {
-            selectedDrawing = null;
+            selected = null;
             return;
           }
 
           saveHistory();
 
-          selectedDrawing = target;
-          dragState = {
+          selected = target;
+          drag = {
             target,
-            last: point
+            last: p
           };
         }
 
-        const dx = point.x - dragState.last.x;
-        const dy = point.y - dragState.last.y;
+        const dx = p.x - drag.last.x;
+        const dy = p.y - drag.last.y;
 
-        dragState.target.points.forEach((drawingPoint) => {
+        drag.target.points.forEach((drawingPoint) => {
           drawingPoint.x += dx;
           drawingPoint.y += dy;
         });
 
-        dragState.last = point;
+        drag.last = p;
         return;
       }
 
       currentPath = null;
-      dragState = null;
-      resizeState = null;
-      shapePlacedThisPoint = false;
-      panelPinchIsActive = false;
+      drag = null;
+      resize = null;
+      smoothPoint = null;
+      shapePlaced = false;
+      panelPinchActive = false;
     }
 
     function onResults(results) {
-      if (loadingScreen.style.display !== "none") {
-        loadingScreen.style.display = "none";
-      }
+      $("#loading-screen").style.display = "none";
 
-      ctx.save();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      drawStoredDrawings();
+      drawAll();
       updateParticles();
 
       const hands = results.multiHandLandmarks || [];
 
-      const twoPinching =
+      const twoHandsPinching =
         hands.length >= 2 &&
         pinchDistance(hands[0]) < PINCH_DISTANCE &&
         pinchDistance(hands[1]) < PINCH_DISTANCE;
 
-      if (twoPinching) {
-        handleTwoHandResize(hands);
+      if (twoHandsPinching) {
+        resizeShape(hands);
       } else if (hands.length) {
         handleOneHand(hands[0]);
       } else {
-        resetGestureState();
+        resetGesture();
       }
 
-      hands.forEach(drawSkeleton);
-
-      ctx.restore();
+      hands.forEach(drawHand);
     }
 
-    document.getElementById("undo-btn").addEventListener("click", undoDrawing);
-    document.getElementById("redo-btn").addEventListener("click", redoDrawing);
-    document.getElementById("clear-all").addEventListener("click", clearAllDrawings);
+    $("#undo-btn").addEventListener("click", undo);
+    $("#redo-btn").addEventListener("click", redo);
+    $("#clear-all").addEventListener("click", clearAll);
 
-    document.querySelectorAll(".tool-btn").forEach((button) => {
+    $$(".tool-btn").forEach((button) => {
       button.addEventListener("click", () => {
-        setColor(button.dataset.color, button);
+        selectColor(button.dataset.color, button);
       });
     });
 
-    document.querySelectorAll(".shape-btn").forEach((button) => {
+    $$(".shape-btn").forEach((button) => {
       button.addEventListener("click", () => {
-        setShape(button.dataset.shape, button);
+        selectShape(button.dataset.shape, button);
       });
     });
 
-    updateHistoryButtons();
+    updateHistory();
 
     const hands = new Hands({
       locateFile: (file) =>
@@ -981,19 +868,19 @@
 
     hands.setOptions({
       maxNumHands: 2,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.85,
-      minTrackingConfidence: 0.85
+      modelComplexity: 0,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.65
     });
 
     hands.onResults(onResults);
 
-    const camera = new Camera(videoElement, {
+    const camera = new Camera(video, {
       onFrame: async () => {
-        await hands.send({ image: videoElement });
+        await hands.send({ image: video });
       },
-      width: 1280,
-      height: 720
+      width: 960,
+      height: 540
     });
 
     camera.start();
