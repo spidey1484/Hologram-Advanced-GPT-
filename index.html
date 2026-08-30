@@ -78,6 +78,12 @@
             box-shadow: 0 0 25px rgba(0,0,0,.45);
         }
 
+        #history-buttons { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+        .history-btn { height:34px; padding:0 7px; color:#fff; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.2); border-radius:9px; font-size:11px; font-weight:700; cursor:pointer; transition:.15s ease; }
+        .history-btn:hover:not(:disabled) { border-color:#fff; box-shadow:0 0 12px rgba(255,255,255,.25); transform:translateY(-1px); }
+        .history-btn:disabled { opacity:.3; cursor:not-allowed; }
+        #clear-all { grid-column:1 / -1; border-color:rgba(255,70,70,.4); }
+
         #tool-panel .section-title {
             font-size: 12px;
             font-weight: 800;
@@ -201,6 +207,15 @@
             </div>
         </div>
 
+        <div class="section">
+            <div class="section-title">↶ History</div>
+            <div id="history-buttons">
+                <button id="undo-btn" class="history-btn" disabled>↶ Undo</button>
+                <button id="redo-btn" class="history-btn" disabled>Redo ↷</button>
+                <button id="clear-all" class="history-btn">🗑 Clear All</button>
+            </div>
+        </div>
+
         <div id="tool-status">
             Point = draw ✨<br>
             Pinch on a colour/shape = pick it<br>
@@ -227,6 +242,43 @@
         let shapeBeingPlaced = false;
         let shapePlacedThisPoint = false;
         let toolPickCooldown = 0;
+
+        // Undo / redo history
+        let undoStack = [];
+        let redoStack = [];
+        const MAX_HISTORY = 50;
+
+        function cloneDrawings() { return JSON.parse(JSON.stringify(drawings)); }
+        function updateHistoryButtons() {
+            document.getElementById('undo-btn').disabled = undoStack.length === 0;
+            document.getElementById('redo-btn').disabled = redoStack.length === 0;
+        }
+        function saveHistory() {
+            undoStack.push(cloneDrawings());
+            if (undoStack.length > MAX_HISTORY) undoStack.shift();
+            redoStack = [];
+            updateHistoryButtons();
+        }
+        function undoDrawing() {
+            if (!undoStack.length) return;
+            redoStack.push(cloneDrawings());
+            drawings = undoStack.pop();
+            currentPath = null; selectedDrawing = null; isDragging = false;
+            updateHistoryButtons();
+        }
+        function redoDrawing() {
+            if (!redoStack.length) return;
+            undoStack.push(cloneDrawings());
+            drawings = redoStack.pop();
+            currentPath = null; selectedDrawing = null; isDragging = false;
+            updateHistoryButtons();
+        }
+        function clearAllDrawings() {
+            if (!drawings.length) return;
+            saveHistory();
+            drawings = []; particles = []; currentPath = null; selectedDrawing = null; isDragging = false;
+            updateHistoryButtons();
+        }
 
         function setupCanvas() {
             canvasElement.width = window.innerWidth;
@@ -362,6 +414,7 @@
                             currentPath = null;
                         } else {
                             if (!currentPath) {
+                                saveHistory();
                                 currentPath = { points: [], id: Date.now(), color: selectedLaserColor };
                                 drawings.push(currentPath);
                             }
@@ -390,6 +443,7 @@
                         if (!isDragging) {
                             selectedDrawing = findDrawingAt(midX, midY);
                             if (selectedDrawing) {
+                                saveHistory();
                                 isDragging = true;
                                 lastFingerPos = { x: midX, y: midY };
                             }
@@ -584,6 +638,7 @@
         function placeShape(x, y) {
             if (selectedShape === 'none') return false;
 
+            saveHistory();
             drawings.push({
                 points: [{ x, y }],
                 id: Date.now() + Math.random(),
@@ -626,6 +681,11 @@
             canvasCtx.restore();
         }
 
+
+        document.getElementById('undo-btn').addEventListener('click', undoDrawing);
+        document.getElementById('redo-btn').addEventListener('click', redoDrawing);
+        document.getElementById('clear-all').addEventListener('click', clearAllDrawings);
+        updateHistoryButtons();
 
         document.querySelectorAll('.tool-btn').forEach(button => {
             button.addEventListener('click', () => {
